@@ -14,8 +14,17 @@ public class InkExternalFunctions
 
     public void Unbind(Story story) 
     {
-        story.UnbindExternalFunction("playEmote");
-        story.UnbindExternalFunction("background");
+        try
+        {
+            story.UnbindExternalFunction("playEmote");
+        }
+        catch { }
+        
+        try
+        {
+            story.UnbindExternalFunction("background");
+        }
+        catch { }
     }
 
     public void PlayEmote(string emoteName, Animator emoteAnimator)
