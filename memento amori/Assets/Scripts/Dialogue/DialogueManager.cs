@@ -26,6 +26,10 @@ public class DialogueManager : MonoBehaviour
     [SerializeField] private GameObject[] choices;
     private TextMeshProUGUI[] choicesText;
 
+    [Header("Color Buttons UI")]
+    [SerializeField] private GameObject[] colorButtons;
+    private TextMeshProUGUI[] colorButtonsText;
+
     [Header("Audio")]
     [SerializeField] private DialogueAudioInfoSO defaultAudioInfo;
     [SerializeField] private DialogueAudioInfoSO[] audioInfos;
@@ -46,7 +50,12 @@ public class DialogueManager : MonoBehaviour
     [Header("Emote Animator")]
     [SerializeField] private Animator emoteAnimator;
 
-    [Header("Ink JSON")]
+    [Header("Color Game")]
+    [SerializeField] private GameObject colorGamePanel;
+    [SerializeField] private TextMeshProUGUI pesoCounterText;
+    private int playerColorChoice = 0;
+    private bool colorGameActive = false;
+    private int colorGameCallCount = 0;
     [SerializeField] private TextAsset inkJSON;
 
     [Header("Backgrounds")]
@@ -81,6 +90,7 @@ public class DialogueManager : MonoBehaviour
     private const string FONT_TAG = "font";
     private const string BGM_TAG = "bgm";
     private const string SFX_TAG = "sfx";
+    private const string PESO_TAG = "peso";
 
     //Variables and External Functions
     private DialogueVariables dialogueVariables;
@@ -121,6 +131,12 @@ public class DialogueManager : MonoBehaviour
         dialogueIsPlaying = false;
         dialoguePanel.SetActive(false);
 
+        // Ensure choices array is large enough for color game (6 choices)
+        if (choices.Length < 6)
+        {
+            Debug.LogWarning("Choices array too small for color game. Need at least 6 slots but have " + choices.Length);
+        }
+
         // get all of the choices text 
         choicesText = new TextMeshProUGUI[choices.Length];
         int index = 0;
@@ -128,6 +144,18 @@ public class DialogueManager : MonoBehaviour
         {
             choicesText[index] = choice.GetComponentInChildren<TextMeshProUGUI>();
             index++;
+        }
+
+        // get all color buttons text
+        if (colorButtons != null && colorButtons.Length > 0)
+        {
+            colorButtonsText = new TextMeshProUGUI[colorButtons.Length];
+            index = 0;
+            foreach (GameObject colorBtn in colorButtons)
+            {
+                colorButtonsText[index] = colorBtn.GetComponentInChildren<TextMeshProUGUI>();
+                index++;
+            }
         }
 
         InitializeAudioInfoDictionary();
@@ -184,8 +212,9 @@ public class DialogueManager : MonoBehaviour
         }
 
         // handle continuing to the next line in the dialogue when submit is pressed
-        // NOTE: The 'currentStory.currentChoiecs.Count == 0' part was to fix a bug after the Youtube video was made
-        if (canContinueToNextLine 
+        // only if color game is NOT active
+        if (!colorGameActive
+            && canContinueToNextLine 
             && currentStory.currentChoices.Count == 0 
             && InputManager.GetInstance().GetSubmitPressed())
         {
@@ -200,6 +229,13 @@ public class DialogueManager : MonoBehaviour
         dialoguePanel.SetActive(true);
 
         dialogueVariables.StartListening(currentStory);
+        
+        // Bind external functions
+        currentStory.BindExternalFunction("showColorGame", ShowColorGame);
+        currentStory.BindExternalFunction("hideColorGame", HideColorGame);
+        currentStory.BindExternalFunction("getPlayerColorChoice", GetPlayerColorChoice);
+        currentStory.BindExternalFunction("resetColorGame", ResetColorGame);
+        
         inkExternalFunctions.Bind(currentStory, emoteAnimator);
 
         // reset portrait, layout, and speaker
@@ -223,7 +259,7 @@ public class DialogueManager : MonoBehaviour
         SetCurrentAudioInfo(defaultAudioInfo.id);
     }
 
-    private void ContinueStory() 
+    public void ContinueStory() 
     {
         if (currentStory.canContinue) 
         {
@@ -233,6 +269,7 @@ public class DialogueManager : MonoBehaviour
                 StopCoroutine(displayLineCoroutine);
             }
             string nextLine = currentStory.Continue();
+            Debug.Log("ContinueStory: '" + nextLine + "', canContinue after: " + currentStory.canContinue + ", choices: " + currentStory.currentChoices.Count);
             // handle case where the last line is an external function
             if (nextLine.Equals("") && !currentStory.canContinue)
             {
@@ -259,7 +296,10 @@ public class DialogueManager : MonoBehaviour
         dialogueText.maxVisibleCharacters = 0;
         // hide items while text is typing
         continueIcon.SetActive(false);
-        HideChoices();
+        if (!colorGameActive)
+        {
+            HideChoices();
+        }
 
         canContinueToNextLine = false;
 
@@ -422,6 +462,9 @@ public class DialogueManager : MonoBehaviour
                 case SFX_TAG:
                     PlaySFX(tagValue);
                     break;
+                case PESO_TAG:
+                    // Handle peso tag if needed (just info display)
+                    break;
                 default:
                     Debug.LogWarning("Tag came in but is not currently being handled: " + tag);
                     break;
@@ -433,28 +476,34 @@ public class DialogueManager : MonoBehaviour
     {
         List<Choice> currentChoices = currentStory.currentChoices;
 
-        // defensive check to make sure our UI can support the number of choices coming in
-        if (currentChoices.Count > choices.Length)
+        Debug.Log("DisplayChoices called with " + currentChoices.Count + " choices, colorGameActive = " + colorGameActive);
+
+        // Hide all choice buttons if color game is active
+        if (colorGameActive)
         {
-            Debug.LogError("More choices were given than the UI can support. Number of choices given: " 
-                + currentChoices.Count);
+            HideChoices();
+            return;
         }
 
-        int index = 0;
-        // enable and initialize the choices up to the amount of choices for this line of dialogue
-        foreach(Choice choice in currentChoices) 
+        if (currentChoices.Count > 0)
         {
-            choices[index].gameObject.SetActive(true);
-            choicesText[index].text = choice.text;
-            index++;
+            int index = 0;
+            foreach(Choice choice in currentChoices) 
+            {
+                if (index < choices.Length)
+                {
+                    choices[index].gameObject.SetActive(true);
+                    choicesText[index].text = choice.text;
+                    Debug.Log("Displaying choice " + index + ": " + choice.text);
+                    index++;
+                }
+            }
+            for (int i = index; i < choices.Length; i++) 
+            {
+                choices[i].gameObject.SetActive(false);
+            }
+            StartCoroutine(SelectFirstChoice());
         }
-        // go through the remaining choices the UI supports and make sure they're hidden
-        for (int i = index; i < choices.Length; i++) 
-        {
-            choices[i].gameObject.SetActive(false);
-        }
-
-        StartCoroutine(SelectFirstChoice());
     }
 
     private IEnumerator SelectFirstChoice() 
@@ -470,6 +519,11 @@ public class DialogueManager : MonoBehaviour
     {
         if (canContinueToNextLine) 
         {
+            // Hide color buttons after choice
+            if (colorGameActive)
+            {
+                HideColorGame();
+            }
             currentStory.ChooseChoiceIndex(choiceIndex);
             InputManager.GetInstance().RegisterSubmitPressed(); 
             ContinueStory();
@@ -594,6 +648,161 @@ public class DialogueManager : MonoBehaviour
             frameIndex = (frameIndex + 1) % frames.Length;
             yield return new WaitForSeconds(portraitAnimationSpeed);
         }
+    }
+
+    private void ShowColorGame()
+    {
+        if (colorGamePanel != null)
+        {
+            colorGamePanel.SetActive(true);
+        }
+        // Only set active flag on FIRST call, not on replays
+        if (colorGameCallCount == 0)
+        {
+            colorGameActive = true;
+        }
+        colorGameCallCount++;
+        UpdatePesoDisplay();
+        DisplayColorButtons();
+        Debug.Log("ShowColorGame called, colorGameActive = " + colorGameActive);
+    }
+
+    private void DisplayColorButtons()
+    {
+        if (colorButtons == null || colorButtons.Length == 0)
+        {
+            Debug.LogWarning("No color buttons assigned!");
+            return;
+        }
+
+        string[] colorNames = { "Green", "Blue", "Red", "Yellow", "Pink", "Black" };
+        Color[] colors = { Color.green, Color.blue, Color.red, Color.yellow, Color.magenta, Color.black };
+        
+        for (int i = 0; i < colorButtons.Length; i++)
+        {
+            colorButtons[i].SetActive(true);
+            
+            // Set button text
+            if (colorButtonsText != null && i < colorButtonsText.Length && colorButtonsText[i] != null)
+            {
+                colorButtonsText[i].text = colorNames[i];
+            }
+            
+            // Set button color
+            Image btnImage = colorButtons[i].GetComponent<Image>();
+            if (btnImage != null)
+            {
+                btnImage.color = colors[i];
+            }
+            
+            // Set up button click handler
+            Button btn = colorButtons[i].GetComponent<Button>();
+            if (btn != null)
+            {
+                int colorNum = i + 1; // 1-6
+                btn.onClick.RemoveAllListeners();
+                btn.onClick.AddListener(() => OnColorButtonClicked(colorNum));
+            }
+        }
+        
+        // Select first button
+        EventSystem.current.SetSelectedGameObject(null);
+        EventSystem.current.SetSelectedGameObject(colorButtons[0]);
+    }
+
+    private void OnColorButtonClicked(int colorNum)
+    {
+        // Stop any ongoing display
+        if (displayLineCoroutine != null)
+        {
+            StopCoroutine(displayLineCoroutine);
+            displayLineCoroutine = null;
+        }
+        
+        playerColorChoice = colorNum;
+        // Set ink variable
+        currentStory.variablesState["playerColor"] = colorNum;
+        Debug.Log("Color button clicked: " + colorNum);
+        colorGameActive = false;
+        HideColorButtons();
+        
+        // Make the Continue choice
+        if (currentStory.currentChoices.Count > 0)
+        {
+            currentStory.ChooseChoiceIndex(0);
+            
+            // Continue until we get actual content
+            while (currentStory.canContinue)
+            {
+                string line = currentStory.Continue();
+                if (!string.IsNullOrEmpty(line.Trim()))
+                {
+                    // Found real text, display it
+                    HandleTags(currentStory.currentTags);
+                    displayLineCoroutine = StartCoroutine(DisplayLine(line));
+                    break;
+                }
+                else
+                {
+                    // Empty line (function call), keep going
+                    HandleTags(currentStory.currentTags);
+                }
+            }
+            
+            // If no more content but have choices, display them
+            if (!currentStory.canContinue && currentStory.currentChoices.Count > 0)
+            {
+                DisplayChoices();
+            }
+        }
+    }
+
+    private void HideColorButtons()
+    {
+        if (colorButtons != null)
+        {
+            foreach (GameObject btn in colorButtons)
+            {
+                btn.SetActive(false);
+            }
+        }
+    }
+
+    private void UpdatePesoDisplay()
+    {
+        if (pesoCounterText != null)
+        {
+            // Read from ink story, not dialogueVariables
+            int pesoValue = currentStory.variablesState["pesos"] as int? ?? 20;
+            pesoCounterText.text = "Pesos: " + pesoValue;
+        }
+    }
+
+    private void HideColorGame()
+    {
+        if (colorGamePanel != null)
+        {
+            colorGamePanel.SetActive(false);
+        }
+        colorGameActive = false;
+        Debug.Log("Color game hidden, colorGameActive = " + colorGameActive);
+    }
+
+    public void SetPlayerColorChoice(int colorChoice)
+    {
+        playerColorChoice = colorChoice;
+    }
+
+    private object GetPlayerColorChoice()
+    {
+        return playerColorChoice;
+    }
+
+    private void ResetColorGame()
+    {
+        playerColorChoice = 0;
+        colorGameCallCount = 0;
+        Debug.Log("Color game reset, colorGameCallCount = 0");
     }
 
 }

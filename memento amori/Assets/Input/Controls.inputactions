@@ -167,6 +167,17 @@
                 },
                 {
                     "name": "",
+                    "id": "0a7e9837-2dc1-416d-83a0-33275e797c17",
+                    "path": "<Mouse>/delta",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "",
+                    "action": "move",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "",
                     "id": "5e7c69e4-cc4f-40b9-9448-0660917b54a9",
                     "path": "<Keyboard>/i",
                     "interactions": "",
