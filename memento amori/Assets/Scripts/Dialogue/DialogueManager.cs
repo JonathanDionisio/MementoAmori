@@ -91,6 +91,7 @@ public class DialogueManager : MonoBehaviour
     private const string BGM_TAG = "bgm";
     private const string SFX_TAG = "sfx";
     private const string PESO_TAG = "peso";
+    private const string FOOD_ROUND_TAG = "foodRound";
 
     //Variables and External Functions
     private DialogueVariables dialogueVariables;
@@ -464,6 +465,9 @@ public class DialogueManager : MonoBehaviour
                     break;
                 case PESO_TAG:
                     // Handle peso tag if needed (just info display)
+                    break;
+                case FOOD_ROUND_TAG:
+                    // Food round tag - just for info, no action needed
                     break;
                 default:
                     Debug.LogWarning("Tag came in but is not currently being handled: " + tag);
